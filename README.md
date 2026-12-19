@@ -1,5 +1,9 @@
 # ⚡ Download Rusher
 
+<p align="center">
+  <img src="assets/icon.png" alt="Download Rusher icon" width="140">
+</p>
+
 A bonded multi-link download manager for big files (AI models, ISOs, …) — it
 downloads through **every internet link at once** (wired + Wi-Fi/hotspot),
 with a colorful FDM-style GUI. Rust + egui.
