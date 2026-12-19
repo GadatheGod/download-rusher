@@ -81,6 +81,7 @@ pub struct Job {
 /// Resources a worker needs, set once when the run starts.
 struct CtlRes {
     pool: Arc<Mutex<std::collections::VecDeque<usize>>>,
+    attempts: Arc<Mutex<HashMap<usize, u32>>>,
     clients: Arc<HashMap<usize, reqwest::Client>>,
     shared: Arc<Mutex<Shared>>,
     cancel: Arc<AtomicBool>,
@@ -152,6 +153,7 @@ impl LiveCtl {
         }
         let _ = self.res.set(Arc::new(CtlRes {
             pool: f.pool,
+            attempts: Arc::new(Mutex::new(HashMap::new())),
             clients: f.clients,
             shared: f.shared,
             cancel: f.cancel,
@@ -278,10 +280,25 @@ async fn worker_loop(
         {
             Ok(()) => {}
             Err(e) if e == CANCELLED => return Ok(()),
-            Err(e) => return Err(e),
+            Err(e) => {
+                // requeue for another link: work stealing must survive a dead
+                // link. Give up on the chunk only after MAX_CHUNK_ATTEMPTS
+                // passes across all links.
+                let mut a = res.attempts.lock().unwrap();
+                let n = a.entry(idx).or_insert(0);
+                *n += 1;
+                if *n < MAX_CHUNK_ATTEMPTS {
+                    drop(a);
+                    res.pool.lock().unwrap().push_back(idx);
+                    continue;
+                }
+                return Err(e);
+            }
         }
     }
 }
+
+const MAX_CHUNK_ATTEMPTS: u32 = 3;
 
 pub struct Shared {
     pub phase: Phase,
@@ -510,6 +527,11 @@ fn plan_chunks(size: u64, chunk_size: u64, shares: &[f64]) -> Vec<Chunk> {
 fn save_state(shared: &Arc<Mutex<Shared>>, out: &Path) {
     let s = shared.lock().unwrap();
     if s.phase == Phase::Done {
+        return;
+    }
+    if s.chunks.is_empty() {
+        // nothing planned yet — never clobber an existing resume file with
+        // an empty chunk list (early-failure paths must preserve progress)
         return;
     }
     let st = ResumeState {
@@ -938,6 +960,21 @@ async fn try_chunk(
         .map_err(|e| format!("request: {}", e))?;
 
     let st = resp.status();
+    if st == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        // honor the server's retry-after (capped) instead of guessing
+        if let Some(ra) = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+        {
+            log(
+                shared,
+                format!("chunk {}: 429 — waiting {}s (retry-after)", idx, ra),
+            );
+            tokio::time::sleep(Duration::from_secs(ra.min(30))).await;
+        }
+    }
     if st != reqwest::StatusCode::PARTIAL_CONTENT {
         // A 200 is only acceptable in single-chunk fallback mode with nothing
         // written yet (whole-file body is valid there).

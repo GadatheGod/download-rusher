@@ -22,11 +22,29 @@ fn app_icon() -> Option<egui::IconData> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{}", USAGE);
+        return;
+    }
     if args.first().map(|s| s.as_str()) == Some("--cli") {
         std::process::exit(cli_mode(&args));
     }
     gui_mode();
 }
+
+const USAGE: &str = "\
+Download Rusher — bonded multi-link download manager
+
+  downloadrusher              launch the GUI
+  downloadrusher --demo       prefill a demo URL and start (screenshots)
+  downloadrusher --cli URL    download URL across all detected links
+
+CLI options:
+  --out FILE        output path (default ~/Downloads/<name from URL>)
+  --chunk-mb N      chunk size in MB (default 16)
+  --parallel N      parallel connections per link (default 4)
+  -h, --help        show this help
+";
 
 fn gui_mode() {
     let demo = std::env::args().any(|a| a == "--demo");
