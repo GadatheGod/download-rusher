@@ -1,0 +1,18 @@
+[package]
+name = "downloadrusher"
+version = "0.1.0"
+edition = "2021"
+description = "GUI downloader that bonds multiple network links (wired + hotspot) for big files"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = ["png"] }
+reqwest = { version = "0.12", features = ["stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures = "0.3"
+
+[profile.release]
+opt-level = 2
